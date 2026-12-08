@@ -1,0 +1,50 @@
+import type { LoanView } from "./data";
+
+/** Supabase 연결 전 화면 확인용 예시 데이터 (가상의 차주·물건). */
+export const demoLoans: LoanView[] = [
+  {
+    id: "demo-1",
+    borrowerLabel: "차주A",
+    address: "시흥시 정왕동 ○○아파트 101동",
+    principal: 30_000_000,
+    agreedRate: 0.18,
+    prepayFeeRate: 0.02,
+    executedOn: "2026-09-11",
+    maturesOn: "2027-09-11",
+    status: "정상",
+    broker: "○○대부중개",
+    interestPaid: 1_331_506,
+    costs: [
+      { item: "근저당설정_법무사보수", amount: 420_000, payer: "차주" },
+      { item: "공증료", amount: 150_000, payer: "차주" },
+    ],
+  },
+  {
+    id: "demo-2",
+    borrowerLabel: "차주B",
+    address: "부천시 중동 ○○마을 502동",
+    principal: 30_000_000,
+    agreedRate: 0.17,
+    prepayFeeRate: 0.02,
+    executedOn: "2026-10-28",
+    maturesOn: "2027-10-28",
+    status: "연체",
+    broker: null,
+    interestPaid: 419_178,
+    costs: [],
+  },
+  {
+    id: "demo-3",
+    borrowerLabel: "차주C",
+    address: "안산시 고잔동 ○○아파트 1203동",
+    principal: 30_000_000,
+    agreedRate: 0.18,
+    prepayFeeRate: 0.02,
+    executedOn: "2026-02-10",
+    maturesOn: "2027-02-10",
+    status: "정상",
+    broker: "○○대부중개",
+    interestPaid: 4_068_493,
+    costs: [{ item: "중개수수료", amount: 300_000, payer: "차주" }],
+  },
+];
