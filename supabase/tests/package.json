@@ -1,0 +1,17 @@
+{
+  "name": "@daebu/db-tests",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "vitest run"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "vitest": "^2.1.9"
+  },
+  "type": "module"
+}
