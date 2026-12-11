@@ -160,3 +160,5 @@ export function preExecutionCheck(p: {
     buffer,
   };
 }
+
+export * from "./distribution";
