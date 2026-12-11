@@ -185,6 +185,12 @@ export function exitComparison(p: {
   reinvestRate: number; // 회수한 돈을 다시 빌려줄 때 기대 수익률 (예: 0.18)
   extraAuctionCost?: number; // 배당으로 돌려받지 못하는 내 부담 비용 (법무 비용 등)
   nplOffer?: number; // 받은 매각 제안가 (없으면 손익분기 가격만 계산)
+  insolvency?: {
+    procedure: InsolvencyProcedure; // 차주가 개인회생·파산을 신청했거나 신청이 예상될 때
+    monthsFilingToConfirmation?: number; // 개인회생 신청~인가 (경매 정지 기간, 초기값 6개월)
+    rehabRepaymentRate?: number;
+    claimTotal?: number; // 채권최고액 초과분까지 포함한 내 전체 채권 (없으면 배당 청구액)
+  };
 }) {
   const weights = p.scenarioWeights ?? [
     { drop: 0, weight: 0.5 },
@@ -193,12 +199,25 @@ export function exitComparison(p: {
   ];
   const sum = weights.reduce((s, w) => s + w.weight, 0);
   const scenarios = distributionScenarios(p.distribution, weights.map((w) => w.drop));
-  const discount = Math.pow(1 + p.reinvestRate, p.monthsToDistribution / 12);
-  const rows = scenarios.map((s, i) => ({
-    ...s,
-    weight: weights[i].weight / sum,
-    presentValue: Math.floor((s.ourPaid - (p.extraAuctionCost ?? 0)) / discount),
-  }));
+  const ins = p.insolvency;
+  const months = p.monthsToDistribution + (ins ? insolvencyDelayMonths(ins.procedure, ins.monthsFilingToConfirmation) : 0);
+  const discount = Math.pow(1 + p.reinvestRate, months / 12);
+  const ourClaim = simulateDistribution(p.distribution).ourClaim;
+  const rows = scenarios.map((s, i) => {
+    const collateralPV = Math.floor((s.ourPaid - (p.extraAuctionCost ?? 0)) / discount);
+    // 별제권 부족액: 도산 절차가 있으면 그 절차의 변제율로, 없으면 심사에서는 0으로 본다
+    const shortfallPV = ins
+      ? insolvencyRecovery({
+          procedure: ins.procedure,
+          claimTotal: ins.claimTotal ?? ourClaim,
+          collateralPaid: s.ourPaid,
+          monthsToDistribution: months,
+          reinvestRate: p.reinvestRate,
+          rehabRepaymentRate: ins.rehabRepaymentRate,
+        }).shortfallPV
+      : 0;
+    return { ...s, weight: weights[i].weight / sum, collateralPV, shortfallPV, presentValue: collateralPV + shortfallPV };
+  });
   const expectedPV = Math.floor(rows.reduce((s, r) => s + r.presentValue * r.weight, 0));
   const worstPV = Math.min(...rows.map((r) => r.presentValue));
   const breakevenNplPrice = expectedPV; // 이 가격 이상이면 지금 매각이 기대값상 유리
@@ -207,6 +226,7 @@ export function exitComparison(p: {
   else recommendation = p.nplOffer >= expectedPV ? "NPL 매각" : "경매";
   return {
     ruleVersion: RULES.version,
+    monthsToDistribution: months,
     rows,
     expectedPV,
     worstPV,
@@ -219,4 +239,69 @@ export function exitComparison(p: {
       "임의매각 협의가 되면 경매·NPL보다 빠르고 회수액이 클 수 있으니 먼저 검토한다",
     ],
   };
+}
+
+export type InsolvencyProcedure = "없음" | "개인회생" | "파산";
+
+/**
+ * 별제권 시나리오: 차주가 개인회생·파산을 신청했을 때 담보권자(우리)의 회수.
+ * - 별제권: 근저당은 도산절차 밖에서 경매로 회수한다(파산 제411·412조, 개인회생 제586조 준용).
+ * - 개인회생은 개시결정부터 인가결정(또는 폐지결정 확정) 중 빠른 날까지 담보권 실행이 금지된다(제600조 제2항).
+ *   신청 단계의 중지·금지명령(제593조)으로 더 일찍 멈출 수 있다 → 경매 지연으로 반영.
+ * - 파산선고는 별제권 실행을 막지 않는다 → 지연 없음.
+ * - 별제권으로 못 받은 부족액(채권최고액 초과분 포함)만 일반채권이 된다(제413조, 제586조).
+ *   개인회생: 변제계획 변제율로 일부 회수. 파산: 면책되면 추심 불가(제625조). 둘 다 담보권 자체는 남는다.
+ */
+export function insolvencyRecovery(p: {
+  procedure: InsolvencyProcedure;
+  claimTotal: number; // 채권최고액 한도 전 내 전체 채권 (claimStatement의 claim + overMaxClaim)
+  collateralPaid: number; // 별제권(배당)으로 받는 금액 (simulateDistribution의 ourPaid, 지연 반영된 배당기일 기준)
+  monthsToDistribution: number; // 지연 반영한 배당까지 개월
+  reinvestRate: number;
+  rehabRepaymentRate?: number; // 개인회생 변제계획상 일반채권 변제율 (초기값 가정 0.2, 사건별로 입력)
+  rehabPlanMonths?: number; // 변제기간 (기본 36개월)
+  bankruptcyDividendRate?: number; // 파산재단 배당률 (기본 0)
+}) {
+  const shortfall = Math.max(0, p.claimTotal - p.collateralPaid);
+  const disc = (months: number) => Math.pow(1 + p.reinvestRate, months / 12);
+  const collateralPV = Math.floor(p.collateralPaid / disc(p.monthsToDistribution));
+
+  let shortfallNominal = 0;
+  let shortfallPV = 0;
+  if (p.procedure === "개인회생") {
+    const rate = p.rehabRepaymentRate ?? 0.2;
+    const months = p.rehabPlanMonths ?? 36;
+    shortfallNominal = Math.floor(shortfall * rate);
+    const monthly = shortfallNominal / months;
+    for (let m = 1; m <= months; m++) shortfallPV += monthly / disc(m);
+    shortfallPV = Math.floor(shortfallPV);
+  } else if (p.procedure === "파산") {
+    shortfallNominal = Math.floor(shortfall * (p.bankruptcyDividendRate ?? 0));
+    shortfallPV = shortfallNominal; // 보수적으로 즉시 배당 가정
+  } else {
+    shortfallNominal = shortfall; // 도산 없음: 부족액은 일반 채권으로 남음(회수 가능성은 별도 판단)
+    shortfallPV = 0; // 심사에서는 보수적으로 0으로 본다
+  }
+
+  return {
+    ruleVersion: RULES.version,
+    procedure: p.procedure,
+    collateralPaid: p.collateralPaid,
+    collateralPV,
+    shortfall,
+    shortfallNominal,
+    shortfallPV,
+    totalPV: collateralPV + shortfallPV,
+    notes:
+      p.procedure === "개인회생"
+        ? ["개시결정~인가결정 동안 경매 신청·진행 금지: 배당 지연분을 반영했는지 확인", "부족액은 개인회생채권으로 신고(별제권부 채권은 예상 부족액 기재)", "면책 확정 후에는 부족액을 청구할 수 없고 담보권만 실행 가능"]
+        : p.procedure === "파산"
+          ? ["파산선고와 무관하게 임의경매 진행 가능(별제권)", "부족액만 파산채권으로 신고, 면책되면 추심 불가"]
+          : [],
+  };
+}
+
+/** 도산 절차에 따라 배당까지 늘어나는 개월 수 (개인회생: 중지·금지명령 ~ 인가까지 경매 정지). */
+export function insolvencyDelayMonths(procedure: InsolvencyProcedure, monthsFilingToConfirmation = 6): number {
+  return procedure === "개인회생" ? monthsFilingToConfirmation : 0;
 }

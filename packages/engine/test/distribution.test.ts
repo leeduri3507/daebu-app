@@ -130,3 +130,42 @@ describe("엑시트 비교: 경매 vs NPL 매각", () => {
     expect(hi.worstPV).toBeLessThan(hi.expectedPV);
   });
 });
+
+import { insolvencyDelayMonths, insolvencyRecovery } from "../src/index";
+
+describe("별제권: 차주 개인회생·파산", () => {
+  const claimTotal = 36_000_000;
+  it("파산: 경매는 지연 없이 진행, 부족액은 면책으로 0", () => {
+    expect(insolvencyDelayMonths("파산")).toBe(0);
+    const r = insolvencyRecovery({ procedure: "파산", claimTotal, collateralPaid: 30_000_000, monthsToDistribution: 12, reinvestRate: 0.18 });
+    expect(r.shortfall).toBe(6_000_000);
+    expect(r.shortfallPV).toBe(0);
+    expect(r.collateralPV).toBe(Math.floor(30_000_000 / 1.18));
+  });
+  it("개인회생: 인가까지 경매가 멈춰 배당이 늦어지고, 부족액은 변제율만큼 3년에 나눠 회수", () => {
+    const months = 12 + insolvencyDelayMonths("개인회생", 6);
+    const r = insolvencyRecovery({ procedure: "개인회생", claimTotal, collateralPaid: 30_000_000, monthsToDistribution: months, reinvestRate: 0.18, rehabRepaymentRate: 0.2 });
+    expect(r.shortfallNominal).toBe(1_200_000);
+    expect(r.shortfallPV).toBeLessThan(1_200_000);
+    expect(r.collateralPV).toBeLessThan(Math.floor(30_000_000 / 1.18)); // 지연 때문에 현재가치 감소
+  });
+  it("담보로 전액 회수되면 도산 절차와 무관하게 부족액 없음", () => {
+    const r = insolvencyRecovery({ procedure: "개인회생", claimTotal, collateralPaid: claimTotal, monthsToDistribution: 18, reinvestRate: 0.18 });
+    expect(r.shortfall).toBe(0);
+    expect(r.shortfallPV).toBe(0);
+  });
+});
+
+describe("엑시트 비교 + 별제권", () => {
+  it("차주가 개인회생을 신청하면 배당이 늦어져 손익분기 매각가가 낮아진다", () => {
+    const base0 = exitComparison({ distribution: base(260_000_000), monthsToDistribution: 18, reinvestRate: 0.18 });
+    const rehab = exitComparison({ distribution: base(260_000_000), monthsToDistribution: 18, reinvestRate: 0.18, insolvency: { procedure: "개인회생", monthsFilingToConfirmation: 6, rehabRepaymentRate: 0.2 } });
+    expect(rehab.monthsToDistribution).toBe(24);
+    expect(rehab.breakevenNplPrice).toBeLessThan(base0.breakevenNplPrice);
+    expect(rehab.rows[2].shortfallPV).toBeGreaterThan(0); // -20% 시나리오의 부족액 일부를 변제계획으로 회수
+  });
+  it("파산은 경매 지연이 없다", () => {
+    const b = exitComparison({ distribution: base(260_000_000), monthsToDistribution: 18, reinvestRate: 0.18, insolvency: { procedure: "파산" } });
+    expect(b.monthsToDistribution).toBe(18);
+  });
+});
