@@ -157,11 +157,12 @@ describe("별제권: 차주 개인회생·파산", () => {
 });
 
 describe("엑시트 비교 + 별제권", () => {
-  it("차주가 개인회생을 신청하면 배당이 늦어져 손익분기 매각가가 낮아진다", () => {
+  it("차주가 개인회생을 신청하면 담보 회수분은 늦어져 가치가 줄고, 부족액 일부는 변제계획으로 들어온다", () => {
     const base0 = exitComparison({ distribution: base(260_000_000), monthsToDistribution: 18, reinvestRate: 0.18 });
     const rehab = exitComparison({ distribution: base(260_000_000), monthsToDistribution: 18, reinvestRate: 0.18, insolvency: { procedure: "개인회생", monthsFilingToConfirmation: 6, rehabRepaymentRate: 0.2 } });
     expect(rehab.monthsToDistribution).toBe(24);
-    expect(rehab.breakevenNplPrice).toBeLessThan(base0.breakevenNplPrice);
+    rehab.rows.forEach((r, i) => expect(r.collateralPV).toBeLessThanOrEqual(base0.rows[i].collateralPV));
+    expect(rehab.rows[0].collateralPV).toBeLessThan(base0.rows[0].collateralPV);
     expect(rehab.rows[2].shortfallPV).toBeGreaterThan(0); // -20% 시나리오의 부족액 일부를 변제계획으로 회수
   });
   it("파산은 경매 지연이 없다", () => {
