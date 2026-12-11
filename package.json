@@ -1,10 +1,15 @@
 {
   "name": "daebu-app",
   "private": true,
-  "workspaces": ["packages/*", "apps/*", "supabase/tests"],
+  "workspaces": [
+    "packages/*",
+    "apps/*",
+    "supabase/tests"
+  ],
   "scripts": {
     "dev": "npm run dev -w apps/web",
     "build": "npm run build -w apps/web",
-    "test": "npm test -w packages/engine && npm test -w supabase/tests"
+    "test": "npm test -w packages/engine && npm test -w supabase/tests",
+    "prepare": "git config core.hooksPath .githooks || true"
   }
 }
