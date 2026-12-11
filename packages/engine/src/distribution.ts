@@ -33,6 +33,7 @@ export function claimStatement(p: {
   interestPaid: number; // 이미 받은 이자
   costs: Cost[]; // 비용 원장 (간주이자 재검증용)
   maxClaim: number; // 내 채권최고액
+  originalPrincipal?: number; // 최초 약정 대출원금 (개인채무자보호법 금액 기준은 계좌별 최초 원금으로 안내됨). 없으면 principal
   executionCost?: number; // 내가 예납한 집행비용 (경매비용으로 먼저 배당되므로 따로 표시)
 }) {
   const normalDays = daysBetween(p.executedOn, p.accelerationDate);
@@ -41,7 +42,7 @@ export function claimStatement(p: {
 
   const interest = Math.max(0, accruedInterest(p.principal, p.agreedRate, normalDays) - p.interestPaid);
   // 개인채무자보호법: 원금 5천만원 미만이면 원래 만기 전까지는 원금에 약정이율만, 만기 후부터 연체이율
-  const limited = p.principal < RULES.lateMarkupLimitPrincipal;
+  const limited = (p.originalPrincipal ?? p.principal) < RULES.lateMarkupLimitPrincipal;
   const markupFrom = limited && p.maturesOn > p.accelerationDate ? p.maturesOn : p.accelerationDate;
   const daysAgreed = Math.max(0, Math.min(lateDays, daysBetween(p.accelerationDate, markupFrom)));
   const daysLate = lateDays - daysAgreed;

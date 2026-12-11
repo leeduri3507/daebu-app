@@ -170,3 +170,10 @@ describe("엑시트 비교 + 별제권", () => {
     expect(b.monthsToDistribution).toBe(18);
   });
 });
+
+describe("개인채무자보호법 금액 기준은 최초 약정 원금", () => {
+  it("최초 6천만원 대출이 부분상환으로 4천만원이 돼도 연체가산이자 제한 대상 아님", () => {
+    const s = claimStatement({ principal: 40_000_000, originalPrincipal: 60_000_000, agreedRate: 0.18, executedOn: "2026-09-01", accelerationDate: "2027-06-01", maturesOn: "2027-09-01", distributionDate: "2028-03-01", interestPaid: 0, costs: [], maxClaim: 78_000_000 });
+    expect(s.markupLimited).toBe(false);
+  });
+});
